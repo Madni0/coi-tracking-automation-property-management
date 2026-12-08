@@ -1,0 +1,85 @@
+{
+  "name": "COI Tracker - inbound vendor email to certificate check",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment filename:pdf"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "name": "Gmail Trigger (certificates inbox)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out=[];\nfor (const item of $input.all()) {\n  const from=(item.json.from?.value?.[0]?.address)||'';\n  for (const [key,bin] of Object.entries(item.binary||{})) {\n    if (!(bin.fileName||'').toLowerCase().endsWith('.pdf')) continue;\n    const buf=await this.helpers.getBinaryDataBuffer($input.all().indexOf(item),key);\n    out.push({json:{from_email:from,filename:bin.fileName,content_base64:buf.toString('base64')}});\n  }\n}\nreturn out;"
+      },
+      "name": "Prepare PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.COI_TRACKER_URL}}/api/inbound-email",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "name": "Check certificate (COI Tracker API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Gmail Trigger (certificates inbox)": {
+      "main": [
+        [
+          {
+            "node": "Prepare PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare PDF": {
+      "main": [
+        [
+          {
+            "node": "Check certificate (COI Tracker API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "pinData": {}
+}
