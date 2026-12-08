@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload your certificate of insurance</title>
+<style>
+  :root{--ink:#14213d;--mute:#64748b;--line:#e5e9f0;--ok:#15803d;--okbg:#dcfce7;--bad:#b91c1c;--badbg:#fee2e2;--brand:#1d4ed8}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f4f6f9;color:var(--ink)}
+  .top{background:var(--ink);color:#fff;padding:16px 18px}
+  .top small{color:#cbd5e1;font-size:12px}
+  .top h1{margin:4px 0 0;font-size:19px}
+  .wrap{padding:16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+  .status{font-size:14px}
+  .status b{display:block;font-size:17px;margin-bottom:4px}
+  .t-bad{color:var(--bad)} .t-ok{color:var(--ok)}
+  button{width:100%;padding:15px;border:0;border-radius:12px;background:var(--brand);color:#fff;font-size:16px;font-weight:600;font-family:inherit}
+  .hint{font-size:12px;color:var(--mute);margin-top:8px;text-align:center}
+  .ck{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .ck:last-child{border-bottom:0}
+  .ck .ic{font-weight:800;width:18px}
+  .ck.ok .ic{color:var(--ok)} .ck.bad .ic{color:var(--bad)}
+  .ck small{display:block;color:var(--bad);font-weight:600;margin-top:2px}
+  .big{text-align:center;padding:22px 16px}
+  .big .tick{width:64px;height:64px;border-radius:50%;background:var(--okbg);color:var(--ok);font-size:36px;line-height:64px;margin:0 auto 10px;font-weight:800}
+  .spin{display:flex;align-items:center;gap:10px;font-size:15px}
+  .spin i{width:20px;height:20px;border:3px solid #cbd5e1;border-top-color:var(--brand);border-radius:50%;animation:s .8s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+  input{display:none}
+</style>
+</head>
+<body>
+<div class="top"><small id="co">Vendor insurance</small><h1 id="hello">Certificate of insurance</h1></div>
+<div class="wrap">
+  <div class="card status" id="state"></div>
+  <div id="result"></div>
+  <div id="action">
+    <button id="btn" data-testid="upload-btn">Upload certificate (PDF)</button>
+    <div class="hint">No login needed. Your broker's PDF is fine.</div>
+    <input type="file" id="file" accept="application/pdf">
+  </div>
+</div>
+<script>
+const token=location.pathname.split("/").pop();
+const $=id=>document.getElementById(id);
+function esc(s){return String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+async function load(){
+  const v=await (await fetch("/api/vendor/"+token)).json();
+  $("co").textContent=v.company+" · vendor insurance";
+  $("hello").textContent="Hi "+v.contact.split(" ")[0]+" · "+v.name;
+  const days=v.earliest_expiry?Math.round((new Date(v.earliest_expiry)-new Date(new Date().toDateString()))/864e5):null;
+  $("state").innerHTML=days!=null&&days<0
+    ?`<b class="t-bad">Your certificate expired ${-days} days ago</b>Upload the renewed certificate so we can keep scheduling your jobs.`
+    :`<b>Certificate on file until ${v.earliest_expiry}</b>Upload a new one any time.`;
+}
+$("btn").onclick=()=>$("file").click();
+$("file").onchange=async()=>{
+  const f=$("file").files[0]; if(!f) return;
+  $("action").style.display="none";
+  $("result").innerHTML=`<div class="card spin" data-testid="checking"><i></i>Reading your certificate…</div>`;
+  const fd=new FormData(); fd.append("file",f);
+  const r=await (await fetch("/api/upload/"+token,{method:"POST",body:fd})).json();
+  if(r.status==="non_compliant"){
+    $("state").innerHTML=`<b class="t-bad">${r.issues} thing${r.issues>1?"s":""} to fix</b>We emailed you the details to pass to your insurance agent.`;
+    $("result").innerHTML=`<div class="card" data-testid="result">${r.checks.map(c=>`<div class="ck ${c.ok?"ok":"bad"}"><span class="ic">${c.ok?"✓":"✗"}</span><span>${esc(c.label)}${c.ok?"":`<small>${esc(c.found[0].toUpperCase()+c.found.slice(1))} · need ${esc(c.need)}</small>`}</span></div>`).join("")}</div>`;
+    $("btn").textContent="Upload updated certificate";
+    $("action").style.display="block"; $("file").value="";
+  }else{
+    $("state").innerHTML=`<b class="t-ok">Certificate accepted</b>Thanks! You're cleared for work.`;
+    $("result").innerHTML=`<div class="card big" data-testid="result"><div class="tick">✓</div><b>All ${r.checks.length} checks passed</b><div class="hint">On file until ${r.earliest_expiry}. We'll remind you 30 days before it expires.</div></div>`;
+  }
+};
+load();
+</script>
+</body>
+</html>

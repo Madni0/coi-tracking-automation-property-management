@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COI Tracker - vendor insurance dashboard</title>
+<style>
+  :root{--bg:#f4f6f9;--card:#fff;--ink:#14213d;--mute:#64748b;--line:#e5e9f0;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--bad:#b91c1c;--badbg:#fee2e2;--brand:#1d4ed8}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:14px 18px;background:var(--ink);color:#fff;display:flex;justify-content:space-between;align-items:center}
+  header h1{font-size:16px;margin:0}
+  header small{color:#cbd5e1;font-size:11px}
+  main{padding:12px 14px;display:grid;gap:10px}
+  .chips{display:flex;gap:8px}
+  .chip{flex:1;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .chip b{font-size:20px;display:block}
+  .chip span{font-size:11px;color:var(--mute)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:0;padding:9px 12px;border-bottom:1px solid var(--line)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  td{padding:7px 12px;border-bottom:1px solid var(--line)}
+  tr:last-child td{border-bottom:0}
+  td .t{color:var(--mute);font-size:11px}
+  .pill{display:inline-block;padding:3px 8px;border-radius:99px;font-size:11px;font-weight:600;white-space:nowrap}
+  .compliant{background:var(--okbg);color:var(--ok)}
+  .expiring{background:var(--warnbg);color:var(--warn)}
+  .non_compliant{background:var(--badbg);color:var(--bad)}
+  tr.flash td{animation:fl 2.5s ease-out}
+  @keyframes fl{0%{background:#dbeafe}100%{background:transparent}}
+  .checks{padding:6px 12px 8px;font-size:12px}
+  .ck{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .ck:last-child{border-bottom:0}
+  .ck .ic{font-weight:700;width:16px;display:inline-block}
+  .ck.ok .ic{color:var(--ok)} .ck.bad .ic{color:var(--bad)}
+  .ck .v{color:var(--mute);white-space:nowrap}
+  .ck.bad .v{color:var(--bad);font-weight:600}
+  .mail{padding:8px 12px 10px;font-size:11.5px;white-space:pre-wrap;color:#334155;border-top:1px solid var(--line);background:#f8fafc}
+  .mail b{color:var(--ink)}
+  .meta{font-size:11px;color:var(--mute);padding:0 12px 8px}
+  .empty{padding:14px 12px;color:var(--mute);font-size:12px}
+  .sim{font-size:10px;color:var(--mute);font-weight:500;text-transform:none;letter-spacing:0}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Vendor insurance (COI) tracker</h1><small>Northgate Property Management · fictional demo data</small></div>
+  <small id="clock"></small>
+</header>
+<main>
+  <div class="chips">
+    <div class="chip"><b id="c-ok">0</b><span>Compliant</span></div>
+    <div class="chip"><b id="c-exp">0</b><span>Expiring ≤ 30 days</span></div>
+    <div class="chip"><b id="c-bad">0</b><span>Action needed</span></div>
+  </div>
+  <div class="card">
+    <h2>Vendors</h2>
+    <table><tbody id="rows"></tbody></table>
+  </div>
+  <div class="card" id="latest">
+    <h2>Latest certificate check</h2>
+    <div class="empty">Waiting for a vendor to upload or email a certificate…</div>
+  </div>
+</main>
+<script>
+const LABEL={compliant:"Compliant",expiring:"Expiring soon",non_compliant:"Action needed"};
+let lastSig={}, lastChecked=null;
+function esc(s){return String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+function expText(v){
+  if(v.days_left==null) return "no certificate";
+  if(v.status==="non_compliant" && v.issues>0 && v.days_left>=0) return `${v.issues} issue${v.issues>1?"s":""} on certificate`;
+  if(v.days_left<0) return `expired ${-v.days_left} day${v.days_left===-1?"":"s"} ago`;
+  return `expires in ${v.days_left} days`;
+}
+async function tick(){
+  document.getElementById("clock").textContent=new Date().toLocaleTimeString();
+  const vs=await (await fetch("/api/vendors")).json();
+  const n={compliant:0,expiring:0,non_compliant:0};
+  vs.forEach(v=>n[v.status]++);
+  document.getElementById("c-ok").textContent=n.compliant;
+  document.getElementById("c-exp").textContent=n.expiring;
+  document.getElementById("c-bad").textContent=n.non_compliant;
+  const rows=document.getElementById("rows");
+  rows.innerHTML=vs.map(v=>{
+    const sig=v.status+v.last_checked;
+    const fl=lastSig[v.id]&&lastSig[v.id]!==sig?"flash":"";
+    lastSig[v.id]=sig;
+    return `<tr class="${fl}" data-testid="row-${v.id}"><td><b>${esc(v.name)}</b><div class="t">${esc(v.trade)}</div></td>
+      <td class="t">${expText(v)}</td><td style="text-align:right"><span class="pill ${v.status}">${LABEL[v.status]}</span></td></tr>`}).join("");
+  // latest uploaded check
+  const withUpload=vs.filter(v=>v.last_result&&v.last_result.filename).sort((a,b)=>b.last_checked.localeCompare(a.last_checked));
+  if(withUpload.length){
+    const v=withUpload[0];
+    if(v.last_checked!==lastChecked){
+      lastChecked=v.last_checked;
+      const r=v.last_result;
+      const mails=await (await fetch("/api/outbox?limit=1")).json();
+      const m=mails[0];
+      document.getElementById("latest").innerHTML=`<h2>Latest certificate check · ${esc(v.name)}</h2>
+        <div class="checks">${r.checks.map(c=>`<div class="ck ${c.ok?"ok":"bad"}"><span><span class="ic">${c.ok?"✓":"✗"}</span>${esc(c.label)}</span>
+          <span class="v">${c.ok?esc(c.found):esc(c.found)+" · need "+esc(c.need)}</span></div>`).join("")}</div>
+        <div class="meta">${esc(r.filename)} · read and checked in ${r.processing_ms} ms</div>
+        ${m?`<div class="mail"><b>Email to ${esc(m.to_email)}</b> <span class="sim">(simulated)</span>\n<b>${esc(m.subject)}</b>\n${esc(m.body.split("\n\nUpload")[0].split("\n\n").slice(1).join("\n"))}</div>`:""}`;
+    }
+  }
+}
+tick(); setInterval(tick,1000);
+</script>
+</body>
+</html>
